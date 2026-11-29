@@ -37,6 +37,8 @@ type Server struct {
 	failures []failure
 	nextID   int64
 	projects map[int64]*Project
+	// prefixAliases maps an upper-case short prefix a project gave up to that project's id.
+	prefixAliases map[string]int64
 }
 
 type request struct {

@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 )
 
@@ -13,6 +14,7 @@ func List[T any](ctx context.Context, c *Client, path string) ([]T, error) {
 	query := u.Query()
 	query.Set("limit", "100")
 	var all []T
+	seen := map[string]bool{}
 	for {
 		u.RawQuery = query.Encode()
 		var page struct {
@@ -26,6 +28,10 @@ func List[T any](ctx context.Context, c *Client, path string) ([]T, error) {
 		if page.NextCursor == nil {
 			return all, nil
 		}
+		if seen[*page.NextCursor] {
+			return nil, fmt.Errorf("GET %s: the cursor %q repeated; kiroku's paging is looping", u.Path, *page.NextCursor)
+		}
+		seen[*page.NextCursor] = true
 		query.Set("cursor", *page.NextCursor)
 	}
 }

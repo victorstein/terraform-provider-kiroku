@@ -10,6 +10,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -18,6 +19,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/victorstein/terraform-provider-kiroku/internal/client"
 )
@@ -78,13 +80,30 @@ func (r *projectResource) Configure(_ context.Context, req resource.ConfigureReq
 	}
 }
 
-func projectState(p *client.Project) projectModel {
-	return projectModel{
+func setProjectState(ctx context.Context, state *tfsdk.State, diags *diag.Diagnostics, p *client.Project) {
+	settings, err := canonicalJSON(p.Settings)
+	if err != nil {
+		diags.AddError("Reading kiroku project settings", fmt.Sprintf("project %d: %s", p.ID, err))
+		return
+	}
+	diags.Append(state.Set(ctx, projectModel{
 		ID:          types.Int64Value(p.ID),
 		Slug:        types.StringValue(p.Slug),
 		ShortPrefix: types.StringValue(p.ShortPrefix),
-		Settings:    jsontypes.NewNormalizedValue(string(p.Settings)),
+		Settings:    jsontypes.NewNormalizedValue(settings),
+	})...)
+}
+
+// explainShortPrefixError answers kiroku's bare "is taken" with where a prefix can be held and what frees it.
+func explainShortPrefixError(err error, prefix string) string {
+	if !client.IsConflict(err) || client.IsArchived(err) {
+		return err.Error()
 	}
+	return fmt.Sprintf("%s\n\nshort_prefix %s is held by another project, an archived project, or an old alias of a project that "+
+		"renamed its prefix. A project replaced by a slug change is archived and keeps its prefix reserved, and renaming the holder "+
+		"only turns the prefix into its alias. Choose another short_prefix, or leave it unset to keep the derived one; only "+
+		"permanently deleting the project that holds %s frees it.",
+		err, prefix, prefix)
 }
 
 func (r *projectResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
@@ -99,7 +118,7 @@ func (r *projectResource) Create(ctx context.Context, req resource.CreateRequest
 		return
 	}
 	// Saved before the PATCH, so a failed PATCH leaves the project in state instead of orphaned.
-	resp.Diagnostics.Append(resp.State.Set(ctx, projectState(created))...)
+	setProjectState(ctx, &resp.State, &resp.Diagnostics, created)
 	wanted := plan.ShortPrefix.ValueString()
 	if plan.ShortPrefix.IsUnknown() || wanted == created.ShortPrefix {
 		return
@@ -108,10 +127,10 @@ func (r *projectResource) Create(ctx context.Context, req resource.CreateRequest
 	if err != nil {
 		resp.Diagnostics.AddError("Setting the kiroku project's short_prefix", fmt.Sprintf(
 			"%s\n\nThe project was created (id %d) and is now tainted. Fix short_prefix and run `tofu untaint`, or the next apply archives it and the re-create fails.",
-			err, created.ID))
+			explainShortPrefixError(err, wanted), created.ID))
 		return
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, projectState(updated))...)
+	setProjectState(ctx, &resp.State, &resp.Diagnostics, updated)
 }
 
 func (r *projectResource) explainCreateError(ctx context.Context, slug string, err error) string {
@@ -149,7 +168,7 @@ func (r *projectResource) Read(ctx context.Context, req resource.ReadRequest, re
 		resp.Diagnostics.AddError("Reading kiroku project", err.Error())
 		return
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, projectState(p))...)
+	setProjectState(ctx, &resp.State, &resp.Diagnostics, p)
 }
 
 func (r *projectResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -174,10 +193,14 @@ func (r *projectResource) Update(ctx context.Context, req resource.UpdateRequest
 	}
 	updated, err := r.client.UpdateProject(ctx, state.ID.ValueInt64(), settings, shortPrefix)
 	if err != nil {
-		resp.Diagnostics.AddError("Updating kiroku project", err.Error())
+		message := err.Error()
+		if shortPrefix != nil {
+			message = explainShortPrefixError(err, *shortPrefix)
+		}
+		resp.Diagnostics.AddError("Updating kiroku project", message)
 		return
 	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, projectState(updated))...)
+	setProjectState(ctx, &resp.State, &resp.Diagnostics, updated)
 }
 
 // Delete archives, never purges: a removed block must not cost data.

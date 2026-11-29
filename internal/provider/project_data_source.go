@@ -29,7 +29,9 @@ func (d *projectDataSource) Metadata(_ context.Context, req datasource.MetadataR
 
 func (d *projectDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Looks up a kiroku project by slug, archived projects included.",
+		Description: "Looks up a kiroku project by slug, archived projects included. Unlike the resources, it calls the kiroku API " +
+			"during every plan, `-refresh=false` included, so it needs a real url and token at plan time. In a configuration " +
+			"planned with `-refresh=false` and a placeholder token, reference `kiroku_project.<name>.id` instead.",
 		Attributes: map[string]schema.Attribute{
 			"slug":         schema.StringAttribute{Required: true, Description: "Project slug."},
 			"id":           schema.Int64Attribute{Computed: true, Description: "Numeric project id."},

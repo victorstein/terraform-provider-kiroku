@@ -1,7 +1,11 @@
 package fake
 
 import (
+	"bytes"
+	"cmp"
 	"encoding/json"
+	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -13,9 +17,15 @@ import (
 
 func init() { registrars = append(registrars, (*Server).registerProjects) }
 
-var projectSlug = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+var (
+	projectSlug        = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+	shortPrefixPattern = regexp.MustCompile(`^[A-Z][A-Z0-9-]{1,15}$`)
+	notPrefixChar      = regexp.MustCompile(`[^A-Z0-9-]`)
+	settingsKeys       = []string{"quotas", "budgets", "retentionDays", "scrub"}
+)
 
 func (s *Server) registerProjects() {
+	s.prefixAliases = map[string]int64{}
 	s.mux.HandleFunc("GET /v1/projects", s.listProjects)
 	s.mux.HandleFunc("POST /v1/projects", s.createProject)
 	s.mux.HandleFunc("GET /v1/projects/{id}", s.getProject)
@@ -27,6 +37,17 @@ func (s *Server) SeedProject(slug string) int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.addProject(slug, json.RawMessage(`{}`)).ID
+}
+
+// SeedProjectWithSettings stores settings in jsonb key order, as the real server would return them.
+func (s *Server) SeedProjectWithSettings(slug, settings string) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored, ok := normalized(json.RawMessage(settings))
+	if !ok {
+		panic("fake: seeded settings are not a JSON object: " + settings)
+	}
+	return s.addProject(slug, stored).ID
 }
 
 func (s *Server) ArchiveProject(id int64) {
@@ -48,7 +69,7 @@ func (s *Server) addProject(slug string, settings json.RawMessage) *Project {
 		Project: client.Project{
 			ID:          s.nextID,
 			Slug:        slug,
-			ShortPrefix: strings.ToUpper(slug[:min(len(slug), 16)]),
+			ShortPrefix: s.defaultShortPrefix(slug),
 			Settings:    settings,
 		},
 		Monitors: map[string]client.Monitor{},
@@ -72,15 +93,103 @@ func defaultRules() map[string]client.AlertRule {
 	return rules
 }
 
-// normalized re-marshals a JSON object so its keys come back sorted, as Postgres jsonb does not keep
-// the client's order either.
+// defaultShortPrefix ports kiroku_default_short_prefix from migration 0004.
+func (s *Server) defaultShortPrefix(slug string) string {
+	base := notPrefixChar.ReplaceAllString(strings.ToUpper(slug), "-")
+	if base == "" || base[0] < 'A' || base[0] > 'Z' {
+		base = "P" + base
+	}
+	for attempt := 1; ; attempt++ {
+		suffix := ""
+		if attempt > 1 {
+			suffix = fmt.Sprintf("-%d", attempt)
+		}
+		candidate := strings.TrimRight(base[:min(len(base), 16-len(suffix))], "-")
+		if len(candidate) == 1 {
+			candidate += "X"
+		}
+		candidate += suffix
+		if !s.shortPrefixTaken(candidate, 0) {
+			return candidate
+		}
+	}
+}
+
+// shortPrefixTaken ports kiroku_short_prefix_taken: archived projects and old aliases hold their prefixes too.
+func (s *Server) shortPrefixTaken(prefix string, exceptProject int64) bool {
+	for _, p := range s.projects {
+		if p.ID != exceptProject && strings.ToUpper(p.ShortPrefix) == prefix {
+			return true
+		}
+	}
+	owner, aliased := s.prefixAliases[prefix]
+	return aliased && owner != exceptProject
+}
+
+// normalized re-encodes a JSON object compactly with Postgres jsonb's key order (shorter keys first, then
+// bytewise), so tests see the server's order rather than the client's.
 func normalized(raw json.RawMessage) (json.RawMessage, bool) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
 	var object map[string]any
-	if err := json.Unmarshal(raw, &object); err != nil || object == nil {
+	if err := decoder.Decode(&object); err != nil || object == nil {
 		return nil, false
 	}
-	out, _ := json.Marshal(object)
-	return out, true
+	var out bytes.Buffer
+	writeJSONB(&out, object)
+	return out.Bytes(), true
+}
+
+func writeJSONB(out *bytes.Buffer, v any) {
+	switch v := v.(type) {
+	case map[string]any:
+		keys := slices.SortedFunc(maps.Keys(v), func(a, b string) int {
+			return cmp.Or(cmp.Compare(len(a), len(b)), strings.Compare(a, b))
+		})
+		out.WriteByte('{')
+		for i, key := range keys {
+			if i > 0 {
+				out.WriteByte(',')
+			}
+			writeJSONB(out, key)
+			out.WriteByte(':')
+			writeJSONB(out, v[key])
+		}
+		out.WriteByte('}')
+	case []any:
+		out.WriteByte('[')
+		for i, item := range v {
+			if i > 0 {
+				out.WriteByte(',')
+			}
+			writeJSONB(out, item)
+		}
+		out.WriteByte(']')
+	default:
+		// JSON.stringify, which writes the api's replies, leaves <, > and & unescaped.
+		encoder := json.NewEncoder(out)
+		encoder.SetEscapeHTML(false)
+		encoder.Encode(v)
+		out.Truncate(out.Len() - 1)
+	}
+}
+
+// projectSettings is normalized plus projectSettingsSchema's strict top level.
+func projectSettings(w http.ResponseWriter, raw json.RawMessage) (json.RawMessage, bool) {
+	settings, ok := normalized(raw)
+	if !ok {
+		writeFieldError(w, http.StatusBadRequest, "the request is not valid", map[string]string{"settings": "must be an object"})
+		return nil, false
+	}
+	var object map[string]json.RawMessage
+	json.Unmarshal(settings, &object)
+	for key := range object {
+		if !slices.Contains(settingsKeys, key) {
+			writeFieldError(w, http.StatusBadRequest, "invalid settings", map[string]string{"settings": fmt.Sprintf("Unrecognized key: %q", key)})
+			return nil, false
+		}
+	}
+	return settings, true
 }
 
 func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
@@ -110,9 +219,8 @@ func (s *Server) createProject(w http.ResponseWriter, r *http.Request) {
 	if body.Settings == nil {
 		body.Settings = json.RawMessage(`{}`)
 	}
-	settings, ok := normalized(body.Settings)
+	settings, ok := projectSettings(w, body.Settings)
 	if !ok {
-		writeFieldError(w, http.StatusBadRequest, "the request is not valid", map[string]string{"settings": "must be an object"})
 		return
 	}
 	for _, p := range s.projects {
@@ -146,19 +254,37 @@ func (s *Server) updateProject(w http.ResponseWriter, r *http.Request) {
 		writeFieldError(w, http.StatusBadRequest, "the request is not valid", map[string]string{"settings": "settings or shortPrefix is required"})
 		return
 	}
+	var settings json.RawMessage
+	if body.Settings != nil {
+		var ok bool
+		if settings, ok = projectSettings(w, body.Settings); !ok {
+			return
+		}
+	}
+	var shortPrefix string
+	if body.ShortPrefix != nil {
+		shortPrefix = strings.ToUpper(*body.ShortPrefix)
+		if !shortPrefixPattern.MatchString(shortPrefix) {
+			writeFieldError(w, http.StatusBadRequest, "invalid shortPrefix", map[string]string{"shortPrefix": "must be 2 to 16 letters, digits and dashes, starting with a letter"})
+			return
+		}
+	}
 	if !writable(w, p) {
 		return
 	}
-	if body.Settings != nil {
-		settings, ok := normalized(body.Settings)
-		if !ok {
-			writeFieldError(w, http.StatusBadRequest, "the request is not valid", map[string]string{"settings": "must be an object"})
+	if shortPrefix != "" && shortPrefix != p.ShortPrefix {
+		if s.shortPrefixTaken(shortPrefix, p.ID) {
+			writeError(w, http.StatusConflict, fmt.Sprintf("the short prefix %s is taken", shortPrefix))
 			return
 		}
-		p.Settings = settings
+		if _, aliased := s.prefixAliases[p.ShortPrefix]; !aliased {
+			s.prefixAliases[p.ShortPrefix] = p.ID
+		}
+		delete(s.prefixAliases, shortPrefix)
+		p.ShortPrefix = shortPrefix
 	}
-	if body.ShortPrefix != nil {
-		p.ShortPrefix = strings.ToUpper(*body.ShortPrefix)
+	if settings != nil {
+		p.Settings = settings
 	}
 	writeJSON(w, http.StatusOK, p.Project)
 }

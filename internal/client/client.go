@@ -29,10 +29,13 @@ type Client struct {
 }
 
 func New(baseURL, token, userAgent string, hc *http.Client) *Client {
-	if hc == nil {
-		hc = &http.Client{Timeout: 30 * time.Second}
+	refusingRedirects := http.Client{Timeout: 30 * time.Second}
+	if hc != nil {
+		refusingRedirects = *hc
 	}
-	return &Client{baseURL: strings.TrimRight(baseURL, "/"), token: token, userAgent: userAgent, http: hc}
+	// A followed redirect turns POST into GET and drops the token: a wrong url must fail, not half-work.
+	refusingRedirects.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &Client{baseURL: strings.TrimRight(baseURL, "/"), token: token, userAgent: userAgent, http: &refusingRedirects}
 }
 
 type APIError struct {
@@ -92,18 +95,12 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any) error
 			}
 			return json.Unmarshal(reply, out)
 		}
-		var wait time.Duration
-		switch apiErr.Status {
-		case http.StatusTooManyRequests:
-			wait = min(retryAfter, maxRetryAfter)
-			if wait <= 0 {
-				wait = backoff
-			}
-		case http.StatusServiceUnavailable:
-			wait = backoff
-			backoff *= 2
-		default:
+		if apiErr.Status != http.StatusTooManyRequests && apiErr.Status != http.StatusServiceUnavailable {
 			return apiErr
+		}
+		wait := retryWait(apiErr.Status, retryAfter, backoff)
+		if apiErr.Status == http.StatusServiceUnavailable {
+			backoff *= 2
 		}
 		if time.Now().Add(wait).After(deadline) {
 			return apiErr
@@ -114,6 +111,15 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any) error
 		case <-time.After(wait):
 		}
 	}
+}
+
+// retryWait honours Retry-After on a 429 and never waits less than it on a 503, which backs off too.
+func retryWait(status int, retryAfter, backoff time.Duration) time.Duration {
+	wait := retryAfter
+	if status == http.StatusServiceUnavailable || wait <= 0 {
+		wait = max(retryAfter, backoff)
+	}
+	return min(wait, maxRetryAfter)
 }
 
 func (c *Client) send(ctx context.Context, method, path string, body []byte) ([]byte, *APIError, time.Duration, error) {
@@ -140,10 +146,14 @@ func (c *Client) send(ctx context.Context, method, path string, body []byte) ([]
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	if resp.StatusCode < 300 {
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return reply, nil, 0, nil
 	}
 	apiErr := &APIError{Status: resp.StatusCode, Method: method, Path: path, Message: http.StatusText(resp.StatusCode)}
+	if resp.StatusCode < 400 {
+		apiErr.Message = fmt.Sprintf("kiroku answered %d %s; check the provider url", resp.StatusCode, resp.Header.Get("Location"))
+		return nil, apiErr, 0, nil
+	}
 	var envelope struct {
 		Error struct {
 			Code    string            `json:"code"`

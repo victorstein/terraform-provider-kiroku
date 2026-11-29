@@ -92,7 +92,7 @@ func TestProjectSettingsKeyOrderNoDiff(t *testing.T) {
 	srv := fake.New(t)
 	config := projectConfig(srv, `
   slug     = "app"
-  settings = "{ \"b\": 1,  \"a\": 2 }"`)
+  settings = "{ \"scrub\": true,  \"budgets\": { \"dayBytes\": 1000 } }"`)
 	var id int64
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testFactories,
@@ -103,7 +103,7 @@ func TestProjectSettingsKeyOrderNoDiff(t *testing.T) {
 					captureID("kiroku_project.p", "id", &id),
 					func(*terraform.State) error {
 						project, err := client.New(srv.URL, "t", "ua", nil).GetProject(context.Background(), id)
-						if err != nil || string(project.Settings) != `{"a":2,"b":1}` {
+						if err != nil || string(project.Settings) != `{"scrub":true,"budgets":{"dayBytes":1000}}` {
 							return fmt.Errorf("server settings %s, %v", project.Settings, err)
 						}
 						return nil
@@ -203,6 +203,57 @@ func TestProjectSlugChangeReplaces(t *testing.T) {
 				ConfigPlanChecks: resource.ConfigPlanChecks{PreApply: []plancheck.PlanCheck{
 					plancheck.ExpectResourceAction("kiroku_project.p", plancheck.ResourceActionReplace),
 				}},
+			},
+		},
+	})
+}
+
+func TestProjectImportedSettingsNoDiff(t *testing.T) {
+	srv := fake.New(t)
+	id := srv.SeedProjectWithSettings("app", `{"scrub":true,"budgets":{"dayBytes":1000}}`)
+	config := projectConfig(srv, `
+  slug     = "app"
+  settings = jsonencode({ budgets = { dayBytes = 1000 }, scrub = true })`)
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testFactories,
+		Steps: []resource.TestStep{
+			{
+				Config:             config,
+				ResourceName:       "kiroku_project.p",
+				ImportState:        true,
+				ImportStateId:      strconv.FormatInt(id, 10),
+				ImportStatePersist: true,
+			},
+			{Config: config, PlanOnly: true},
+		},
+	})
+}
+
+func TestProjectDerivedShortPrefixNoDiff(t *testing.T) {
+	srv := fake.New(t)
+	config := projectConfig(srv, `slug = "1app"`)
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testFactories,
+		Steps: []resource.TestStep{
+			{Config: config, Check: resource.TestCheckResourceAttr("kiroku_project.p", "short_prefix", "P1APP")},
+			{Config: config, PlanOnly: true},
+		},
+	})
+}
+
+func TestProjectShortPrefixHeldAfterReplace(t *testing.T) {
+	srv := fake.New(t)
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testFactories,
+		Steps: []resource.TestStep{
+			{Config: projectConfig(srv, `
+  slug         = "a"
+  short_prefix = "APP"`)},
+			{
+				Config: projectConfig(srv, `
+  slug         = "b"
+  short_prefix = "APP"`),
+				ExpectError: regexp.MustCompile(`(?s)APP.*held\s+by\s+another\s+project.*archived.*alias.*untaint`),
 			},
 		},
 	})

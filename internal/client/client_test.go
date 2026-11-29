@@ -170,3 +170,71 @@ func TestIsArchived(t *testing.T) {
 		t.Fatalf("conflict: got %v", err)
 	}
 }
+
+func TestRetryWait(t *testing.T) {
+	for _, tc := range []struct {
+		status                    int
+		retryAfter, backoff, want time.Duration
+	}{
+		{http.StatusTooManyRequests, 3 * time.Second, time.Second, 3 * time.Second},
+		{http.StatusTooManyRequests, 0, 2 * time.Second, 2 * time.Second},
+		{http.StatusTooManyRequests, 5 * time.Minute, time.Second, maxRetryAfter},
+		{http.StatusServiceUnavailable, 0, 2 * time.Second, 2 * time.Second},
+		{http.StatusServiceUnavailable, 5 * time.Second, 2 * time.Second, 5 * time.Second},
+		{http.StatusServiceUnavailable, time.Second, 4 * time.Second, 4 * time.Second},
+		{http.StatusServiceUnavailable, 5 * time.Minute, time.Second, maxRetryAfter},
+		{http.StatusServiceUnavailable, 0, 2 * time.Minute, maxRetryAfter},
+	} {
+		if got := retryWait(tc.status, tc.retryAfter, tc.backoff); got != tc.want {
+			t.Errorf("retryWait(%d, %s, %s) = %s, want %s", tc.status, tc.retryAfter, tc.backoff, got, tc.want)
+		}
+	}
+}
+
+func TestRetries503AfterRetryAfter(t *testing.T) {
+	var calls atomic.Int32
+	srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			w.Header().Set("Retry-After", "2")
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	})
+	start := time.Now()
+	if err := New(srv.URL, "t", "ua", nil).Do(context.Background(), "GET", "/x", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if elapsed := time.Since(start); elapsed < 2*time.Second {
+		t.Fatalf("retried after %s", elapsed)
+	}
+}
+
+func TestRefusesRedirects(t *testing.T) {
+	var followed atomic.Int32
+	target := serve(t, func(w http.ResponseWriter, r *http.Request) { followed.Add(1) })
+	srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/v1/projects", http.StatusTemporaryRedirect)
+	})
+	err := New(srv.URL, "t", "ua", nil).Do(context.Background(), "POST", "/v1/projects", map[string]string{}, nil)
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusTemporaryRedirect {
+		t.Fatalf("got %v", err)
+	}
+	want := "kiroku answered 307 " + target.URL + "/v1/projects; check the provider url"
+	if !strings.Contains(err.Error(), want) {
+		t.Fatalf("got %q, want it to contain %q", err, want)
+	}
+	if followed.Load() != 0 {
+		t.Fatal("the redirect was followed")
+	}
+}
+
+func TestListStopsOnRepeatedCursor(t *testing.T) {
+	srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		next := map[string]string{"": "a", "a": "b", "b": "a"}[r.URL.Query().Get("cursor")]
+		w.Write([]byte(`{"data":[1],"nextCursor":"` + next + `"}`))
+	})
+	_, err := List[int](context.Background(), New(srv.URL, "t", "ua", nil), "/x")
+	if err == nil || !strings.Contains(err.Error(), `cursor "a" repeated`) {
+		t.Fatalf("got %v", err)
+	}
+}
