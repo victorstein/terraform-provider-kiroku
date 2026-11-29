@@ -29,5 +29,5 @@ provider "kiroku" {}
 
 ### Optional
 
-- `token` (String, Sensitive) kiroku API token. Falls back to KIROKU_TOKEN. Checked only when a request is made, so a plan with -refresh=false needs none.
+- `token` (String, Sensitive) kiroku API token. Falls back to KIROKU_TOKEN. Checked only when a request is made: a plan with -refresh=false sends none, unless it has import blocks or data sources, which it still reads.
 - `url` (String) Base URL of the kiroku API. Falls back to KIROKU_URL, then https://kiroku.hanabi-labs.com.

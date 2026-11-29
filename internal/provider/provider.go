@@ -43,7 +43,7 @@ func (p *kirokuProvider) Schema(_ context.Context, _ provider.SchemaRequest, res
 			"token": schema.StringAttribute{
 				Optional:    true,
 				Sensitive:   true,
-				Description: "kiroku API token. Falls back to KIROKU_TOKEN. Checked only when a request is made, so a plan with -refresh=false needs none.",
+				Description: "kiroku API token. Falls back to KIROKU_TOKEN. Checked only when a request is made: a plan with -refresh=false sends none, unless it has import blocks or data sources, which it still reads.",
 			},
 		},
 	}

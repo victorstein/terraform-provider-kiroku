@@ -6,6 +6,11 @@ OpenTofu registry.
 
 ## Install
 
+The provider is not on a registry. Each release is a signed GitHub release; install it into a
+filesystem mirror and point OpenTofu at it with a CLI config (stein-infra's
+`scripts/kiroku-provider-mirror.sh` does this, verifying `SHA256SUMS` against the signing key).
+The address stays `victorstein/kiroku`, so configuration is the same either way:
+
 ```hcl
 terraform {
   required_providers {
