@@ -106,7 +106,9 @@ func (r *projectResource) Create(ctx context.Context, req resource.CreateRequest
 	}
 	updated, err := r.client.UpdateProject(ctx, created.ID, nil, &wanted)
 	if err != nil {
-		resp.Diagnostics.AddError("Setting the kiroku project's short_prefix", err.Error())
+		resp.Diagnostics.AddError("Setting the kiroku project's short_prefix", fmt.Sprintf(
+			"%s\n\nThe project was created (id %d) and is now tainted. Fix short_prefix and run `tofu untaint`, or the next apply archives it and the re-create fails.",
+			err, created.ID))
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, projectState(updated))...)
