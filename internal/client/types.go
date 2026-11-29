@@ -47,3 +47,19 @@ type AlertRule struct {
 	ThrottleMinutes int64           `json:"throttleMinutes"`
 	Params          json.RawMessage `json:"params,omitempty"`
 }
+
+// Slug and Environment are omitempty because PATCH refuses both; JSONField is not, because null clears it.
+type UptimeCheck struct {
+	Slug              string  `json:"slug,omitempty"`
+	Name              string  `json:"name,omitempty"`
+	URL               string  `json:"url"`
+	Method            string  `json:"method"`
+	ExpectedStatus    int64   `json:"expectedStatus"`
+	JSONField         *string `json:"jsonField"`
+	TimeoutMs         int64   `json:"timeoutMs"`
+	IntervalSeconds   int64   `json:"intervalSeconds"`
+	FailureThreshold  int64   `json:"failureThreshold"`
+	RecoveryThreshold int64   `json:"recoveryThreshold"`
+	Muted             bool    `json:"muted"`
+	Environment       string  `json:"environment,omitempty"`
+}

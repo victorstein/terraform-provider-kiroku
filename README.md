@@ -1,7 +1,7 @@
 # terraform-provider-kiroku
 
 OpenTofu provider for kiroku, hanabi-labs' self-hosted error tracking. It manages projects, DSN
-keys, cron monitors and alert rules. The reference docs are in [`docs/`](docs/) and on the
+keys, cron monitors, HTTP uptime checks and alert rules. The reference docs are in [`docs/`](docs/) and on the
 OpenTofu registry.
 
 ## Install
@@ -50,6 +50,15 @@ source. So for a plan with either, the plan token must be valid.
   removed, and it is not put back on its defaults. A custom rule is deleted.
 - `kiroku_project_key`: the key is deleted, and its DSN stops working.
 - `kiroku_monitor`: the monitor is deleted, and its open incidents are resolved.
+- `kiroku_uptime_check`: the check is deleted, and its open incidents are resolved.
+
+## Uptime checks
+
+`kiroku_uptime_check` holds only the check's configuration. Its probe state (`status`, the last
+and recent results, the open incident) changes on every probe, so it stays out of the state and a
+refresh never shows a diff. Read it in kiroku instead.
+
+A cron monitor and an uptime check share the project's slugs, so one can't take the other's.
 
 ## The `kiroku_project` data source
 
@@ -58,12 +67,13 @@ skip. A plan that reads it always needs a token and a reachable kiroku.
 
 ## Import
 
-| Resource             | Import id                    |
-| -------------------- | ---------------------------- |
-| `kiroku_project`     | `<id>`                       |
-| `kiroku_project_key` | `<project_id>/<public_key>`  |
-| `kiroku_monitor`     | `<project_id>/<slug>`        |
-| `kiroku_alert_rule`  | `<project_id>/<key>`         |
+| Resource              | Import id                    |
+| --------------------- | ---------------------------- |
+| `kiroku_project`      | `<id>`                       |
+| `kiroku_project_key`  | `<project_id>/<public_key>`  |
+| `kiroku_monitor`      | `<project_id>/<slug>`        |
+| `kiroku_uptime_check` | `<project_id>/<slug>`        |
+| `kiroku_alert_rule`   | `<project_id>/<key>`         |
 
 ## Development
 

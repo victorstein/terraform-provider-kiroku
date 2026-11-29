@@ -85,12 +85,21 @@ func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
 	if !writable(w, p) {
 		return
 	}
-	if _, exists := p.Monitors[m.Slug]; exists {
-		writeError(w, http.StatusConflict, "a monitor with this slug already exists in this project")
+	if slugTaken(w, p, m.Slug) {
 		return
 	}
 	p.Monitors[m.Slug] = withMonitorDefaults(m)
 	writeJSON(w, http.StatusCreated, p.Monitors[m.Slug])
+}
+
+// Cron monitors and uptime checks share one slug namespace per project.
+func slugTaken(w http.ResponseWriter, p *Project, slug string) bool {
+	_, cron := p.Monitors[slug]
+	_, uptime := p.UptimeChecks[slug]
+	if cron || uptime {
+		writeError(w, http.StatusConflict, "a monitor with this slug already exists in this project")
+	}
+	return cron || uptime
 }
 
 func (s *Server) monitor(w http.ResponseWriter, r *http.Request, p *Project) (client.Monitor, bool) {

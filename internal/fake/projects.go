@@ -72,8 +72,9 @@ func (s *Server) addProject(slug string, settings json.RawMessage) *Project {
 			ShortPrefix: s.defaultShortPrefix(slug),
 			Settings:    settings,
 		},
-		Monitors: map[string]client.Monitor{},
-		Rules:    defaultRules(),
+		Monitors:     map[string]client.Monitor{},
+		UptimeChecks: map[string]client.UptimeCheck{},
+		Rules:        defaultRules(),
 	}
 	s.projects[p.ID] = p
 	return p

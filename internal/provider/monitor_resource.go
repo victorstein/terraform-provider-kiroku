@@ -55,12 +55,16 @@ func (r *monitorResource) Metadata(_ context.Context, req resource.MetadataReque
 }
 
 func boundedInt64(description string, defaultValue, maxValue int64) schema.Int64Attribute {
+	return rangedInt64(description, defaultValue, 1, maxValue)
+}
+
+func rangedInt64(description string, defaultValue, minValue, maxValue int64) schema.Int64Attribute {
 	return schema.Int64Attribute{
 		Optional:    true,
 		Computed:    true,
 		Default:     int64default.StaticInt64(defaultValue),
-		Description: fmt.Sprintf("%s 1 to %d, default %d.", description, maxValue, defaultValue),
-		Validators:  []validator.Int64{int64validator.Between(1, maxValue)},
+		Description: fmt.Sprintf("%s %d to %d, default %d.", description, minValue, maxValue, defaultValue),
+		Validators:  []validator.Int64{int64validator.Between(minValue, maxValue)},
 	}
 }
 
