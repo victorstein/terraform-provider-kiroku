@@ -138,8 +138,11 @@ func writeFieldError(w http.ResponseWriter, status int, message string, fields m
 	writeJSON(w, status, map[string]any{"error": envelope})
 }
 
+// decode is strict because every real /v1 body schema is.
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
-	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(v); err != nil {
 		writeError(w, http.StatusBadRequest, "the request is not valid")
 		return false
 	}

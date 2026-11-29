@@ -84,8 +84,9 @@ func (r *monitorResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"name": schema.StringAttribute{
 				Optional:      true,
 				Computed:      true,
-				Description:   "Display name. The server defaults it to the slug.",
+				Description:   "Display name, 1 to 128 characters with no leading or trailing whitespace. The server defaults it to the slug.",
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+				Validators:    []validator.String{stringvalidator.LengthBetween(1, 128), noEdgeWhitespace},
 			},
 			"schedule": schema.SingleNestedAttribute{
 				Required:    true,
@@ -93,8 +94,14 @@ func (r *monitorResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Attributes: map[string]schema.Attribute{
 					"crontab": schema.StringAttribute{
 						Optional:    true,
-						Description: "A crontab expression, stored verbatim.",
-						Validators:  []validator.String{stringvalidator.ExactlyOneOf(exactlyOneSchedule)},
+						Description: "A five-field crontab expression, up to 100 characters, stored verbatim.",
+						Validators: []validator.String{
+							stringvalidator.ExactlyOneOf(exactlyOneSchedule),
+							stringvalidator.LengthBetween(1, 100),
+							stringvalidator.RegexMatches(regexp.MustCompile(`^[\w*,/ -]+$`), "may hold only digits, names, *, comma, /, - and spaces"),
+							noEdgeWhitespace,
+							fiveCrontabFields,
+						},
 					},
 					"interval": schema.SingleNestedAttribute{
 						Optional:    true,
@@ -118,12 +125,16 @@ func (r *monitorResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Optional:    true,
 				Computed:    true,
 				Default:     stringdefault.StaticString("UTC"),
-				Description: "IANA timezone the schedule runs in. Default UTC.",
+				Description: "IANA timezone the schedule runs in, such as America/Managua. Default UTC.",
+				Validators: []validator.String{
+					stringvalidator.LengthBetween(1, 64),
+					stringvalidator.RegexMatches(regexp.MustCompile(`^[^+-]`), "must not start with + or -: an offset ignores daylight saving"),
+				},
 			},
 			"checkin_margin_minutes": boundedInt64("Minutes a check-in may be late before it counts as missed,", 1, 40320),
 			"max_runtime_minutes":    boundedInt64("Minutes a run may stay in progress,", 30, 10080),
 			"failure_threshold":      boundedInt64("Consecutive failures that open an incident,", 1, 720),
-			"recovery_threshold":     boundedInt64("Consecutive successes that resolve it,", 1, 720),
+			"recovery_threshold":     boundedInt64("Consecutive successes that resolve the incident,", 1, 720),
 			"muted": schema.BoolAttribute{
 				Optional:    true,
 				Computed:    true,

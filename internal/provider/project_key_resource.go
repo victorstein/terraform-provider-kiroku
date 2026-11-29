@@ -3,7 +3,6 @@ package provider
 import (
 	"context"
 	"encoding/json"
-	"regexp"
 
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
@@ -42,7 +41,8 @@ func (r *projectKeyResource) Metadata(_ context.Context, req resource.MetadataRe
 func (r *projectKeyResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	keepState := []planmodifier.String{stringplanmodifier.UseStateForUnknown()}
 	resp.Schema = schema.Schema{
-		Description: "A DSN key of a kiroku project. Destroying it deletes the key, and its DSN stops working.",
+		Description: "A DSN key of a kiroku project. Destroying it deletes the key, and its DSN stops working. " +
+			"If the project was archived outside tofu, destroying the key cannot delete it: the key stays on the server, no longer tracked.",
 		Attributes: map[string]schema.Attribute{
 			"project_id": schema.Int64Attribute{
 				Required:      true,
@@ -53,24 +53,24 @@ func (r *projectKeyResource) Schema(_ context.Context, _ resource.SchemaRequest,
 				Optional:    true,
 				Computed:    true,
 				Default:     stringdefault.StaticString("default"),
-				Description: "Label of the key, up to 64 characters, with no leading or trailing whitespace.",
+				Description: "Label of the key, up to 64 characters, with no leading or trailing whitespace. Default `\"default\"`.",
 				Validators: []validator.String{
 					stringvalidator.LengthBetween(1, 64),
-					stringvalidator.RegexMatches(regexp.MustCompile(`^\S(?s:.*\S)?$`), "must not start or end with whitespace"),
+					noEdgeWhitespace,
 				},
 			},
 			"active": schema.BoolAttribute{
 				Optional:    true,
 				Computed:    true,
 				Default:     booldefault.StaticBool(true),
-				Description: "Whether the key accepts events.",
+				Description: "Whether the key accepts events. Default true.",
 			},
 			"quota_overrides": schema.StringAttribute{
 				CustomType:  jsontypes.NormalizedType{},
 				Optional:    true,
 				Computed:    true,
 				Default:     stringdefault.StaticString("{}"),
-				Description: "Per-key quota overrides as a JSON object, such as {\"event\":{\"hour\":100}}.",
+				Description: "Per-key quota overrides as a JSON object, such as {\"event\":{\"hour\":100}}. Default `{}`.",
 			},
 			"public_key": schema.StringAttribute{
 				Computed:      true,

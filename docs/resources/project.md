@@ -27,7 +27,7 @@ resource "kiroku_project" "tempura" {
 
 ### Optional
 
-- `settings` (String) Project settings as a JSON object (quotas, budgets, retentionDays, scrub). Replaced whole on update.
+- `settings` (String) Project settings as a JSON object (quotas, budgets, retentionDays, scrub). Replaced whole on update. Default `{}`.
 - `short_prefix` (String) Prefix of the project's short issue ids. The server derives one from the slug; write it in upper case.
 
 ### Read-Only

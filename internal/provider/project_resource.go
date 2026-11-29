@@ -68,7 +68,7 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Optional:    true,
 				Computed:    true,
 				Default:     stringdefault.StaticString("{}"),
-				Description: "Project settings as a JSON object (quotas, budgets, retentionDays, scrub). Replaced whole on update.",
+				Description: "Project settings as a JSON object (quotas, budgets, retentionDays, scrub). Replaced whole on update. Default `{}`.",
 			},
 		},
 	}

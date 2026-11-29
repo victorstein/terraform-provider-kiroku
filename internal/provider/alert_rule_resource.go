@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
@@ -59,7 +60,9 @@ func (r *alertRuleResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 	replace := []planmodifier.String{stringplanmodifier.RequiresReplace()}
 	resp.Schema = schema.Schema{
 		Description: "A kiroku alert rule, written whole with a PUT. Declaring a default key (such as issue_new) adopts the project's default rule, with no import needed. " +
-			"Removing a default rule's block only disables it on the server: it is not put back on its defaults.",
+			"Removing a default rule's block only disables it on the server: it is not put back on its defaults. " +
+			"Do not set create_before_destroy on a rule: a replacement keeps the key, so the old instance's DELETE would remove, " +
+			"or for a default key disable, the rule the new PUT just wrote.",
 		Attributes: map[string]schema.Attribute{
 			"project_id": schema.Int64Attribute{
 				Required:      true,
@@ -74,7 +77,7 @@ func (r *alertRuleResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 			},
 			"kind": schema.StringAttribute{
 				Required:      true,
-				Description:   "What the rule alerts on. For a default key it must equal the key. internal_alert is accepted only on the kiroku project.",
+				Description:   "What the rule alerts on: one of " + strings.Join(alertRuleKinds, ", ") + ". For a default key it must equal the key. internal_alert is accepted only on the kiroku project.",
 				PlanModifiers: replace,
 				Validators:    []validator.String{stringvalidator.OneOf(alertRuleKinds...)},
 			},
@@ -82,12 +85,12 @@ func (r *alertRuleResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 				Optional:    true,
 				Computed:    true,
 				Default:     booldefault.StaticBool(true),
-				Description: "Whether the rule sends alerts.",
+				Description: "Whether the rule sends alerts. Default true.",
 			},
 			"environment": schema.StringAttribute{
 				Optional:    true,
-				Description: "Only alert on events from this environment. Unset means every environment.",
-				Validators:  []validator.String{stringvalidator.LengthBetween(1, 64)},
+				Description: "Only alert on events from this environment, 1 to 64 characters with no leading or trailing whitespace. Unset means every environment.",
+				Validators:  []validator.String{stringvalidator.LengthBetween(1, 64), noEdgeWhitespace},
 			},
 			"throttle_minutes": schema.Int64Attribute{
 				Required:    true,

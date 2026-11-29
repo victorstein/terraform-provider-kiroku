@@ -3,12 +3,12 @@
 page_title: "kiroku_alert_rule Resource - kiroku"
 subcategory: ""
 description: |-
-  A kiroku alert rule, written whole with a PUT. Declaring a default key (such as issue_new) adopts the project's default rule, with no import needed. Removing a default rule's block only disables it on the server: it is not put back on its defaults.
+  A kiroku alert rule, written whole with a PUT. Declaring a default key (such as issue_new) adopts the project's default rule, with no import needed. Removing a default rule's block only disables it on the server: it is not put back on its defaults. Do not set create_before_destroy on a rule: a replacement keeps the key, so the old instance's DELETE would remove, or for a default key disable, the rule the new PUT just wrote.
 ---
 
 # kiroku_alert_rule (Resource)
 
-A kiroku alert rule, written whole with a PUT. Declaring a default key (such as issue_new) adopts the project's default rule, with no import needed. Removing a default rule's block only disables it on the server: it is not put back on its defaults.
+A kiroku alert rule, written whole with a PUT. Declaring a default key (such as issue_new) adopts the project's default rule, with no import needed. Removing a default rule's block only disables it on the server: it is not put back on its defaults. Do not set create_before_destroy on a rule: a replacement keeps the key, so the old instance's DELETE would remove, or for a default key disable, the rule the new PUT just wrote.
 
 ## Example Usage
 
@@ -36,14 +36,14 @@ resource "kiroku_alert_rule" "fatal_event" {
 ### Required
 
 - `key` (String) Rule key. The default keys are the kinds themselves; destroying one of those only disables the rule.
-- `kind` (String) What the rule alerts on. For a default key it must equal the key. internal_alert is accepted only on the kiroku project.
+- `kind` (String) What the rule alerts on: one of issue_new, issue_regressed, fatal_event, issue_spike, monitor_failing, monitor_recovered, internal_alert. For a default key it must equal the key. internal_alert is accepted only on the kiroku project.
 - `project_id` (Number) Numeric id of the project the rule belongs to.
 - `throttle_minutes` (Number) Minimum minutes between two alerts from this rule, 0 to 10080.
 
 ### Optional
 
-- `enabled` (Boolean) Whether the rule sends alerts.
-- `environment` (String) Only alert on events from this environment. Unset means every environment.
+- `enabled` (Boolean) Whether the rule sends alerts. Default true.
+- `environment` (String) Only alert on events from this environment, 1 to 64 characters with no leading or trailing whitespace. Unset means every environment.
 - `spike` (Attributes) Spike threshold. Required for kind issue_spike, and refused for any other kind. (see [below for nested schema](#nestedatt--spike))
 
 <a id="nestedatt--spike"></a>

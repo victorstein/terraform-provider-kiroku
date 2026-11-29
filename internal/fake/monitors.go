@@ -1,8 +1,6 @@
 package fake
 
 import (
-	"encoding/json"
-	"io"
 	"net/http"
 	"regexp"
 
@@ -50,14 +48,22 @@ func withMonitorDefaults(m client.Monitor) client.Monitor {
 	return m
 }
 
-func validSchedule(schedule client.Schedule) bool {
-	switch schedule.Type {
-	case "crontab":
-		return schedule.Crontab != "" && schedule.Value == 0 && schedule.Unit == ""
-	case "interval":
-		return schedule.Crontab == "" && schedule.Value > 0 && schedule.Unit != ""
+func scheduleProblem(schedule client.Schedule) string {
+	switch {
+	case schedule.Type == "crontab" && schedule.Value == 0 && schedule.Unit == "":
+		return crontabProblem(schedule.Crontab)
+	case schedule.Type == "interval" && schedule.Crontab == "" && schedule.Value > 0 && schedule.Unit != "":
+		return ""
 	}
-	return false
+	return "must be a crontab or an interval"
+}
+
+func writeScheduleProblem(w http.ResponseWriter, schedule client.Schedule) bool {
+	problem := scheduleProblem(schedule)
+	if problem != "" {
+		writeFieldError(w, http.StatusBadRequest, "invalid schedule", map[string]string{"schedule": problem})
+	}
+	return problem != ""
 }
 
 func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
@@ -73,8 +79,7 @@ func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
 		writeFieldError(w, http.StatusBadRequest, "the request is not valid", map[string]string{"slug": "must be 1 to 50 characters of a-z, 0-9, _ and -"})
 		return
 	}
-	if !validSchedule(m.Schedule) {
-		writeFieldError(w, http.StatusBadRequest, "invalid schedule", map[string]string{"schedule": "must be a crontab or an interval"})
+	if writeScheduleProblem(w, m.Schedule) {
 		return
 	}
 	if !writable(w, p) {
@@ -112,19 +117,35 @@ func (s *Server) getMonitor(w http.ResponseWriter, r *http.Request) {
 	}{m, []any{}, []any{}})
 }
 
+// monitorChange has no slug, so the strict decode refuses one as the real PATCH does.
+type monitorChange struct {
+	Name                 *string          `json:"name"`
+	Schedule             *client.Schedule `json:"schedule"`
+	Timezone             *string          `json:"timezone"`
+	CheckinMarginMinutes *int64           `json:"checkinMarginMinutes"`
+	MaxRuntimeMinutes    *int64           `json:"maxRuntimeMinutes"`
+	FailureThreshold     *int64           `json:"failureThreshold"`
+	RecoveryThreshold    *int64           `json:"recoveryThreshold"`
+	Muted                *bool            `json:"muted"`
+}
+
+func assign[T any](field *T, change *T) {
+	if change != nil {
+		*field = *change
+	}
+}
+
 func (s *Server) updateMonitor(w http.ResponseWriter, r *http.Request) {
 	p := s.project(w, r)
 	if p == nil {
 		return
 	}
-	body, _ := io.ReadAll(r.Body)
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(body, &fields); err != nil || len(fields) == 0 {
-		writeError(w, http.StatusBadRequest, "the request is not valid")
+	var change monitorChange
+	if !decode(w, r, &change) {
 		return
 	}
-	if _, ok := fields["slug"]; ok {
-		writeFieldError(w, http.StatusBadRequest, "the request is not valid", map[string]string{"slug": "unrecognized key"})
+	if change == (monitorChange{}) {
+		writeFieldError(w, http.StatusBadRequest, "the request is not valid", map[string]string{"body": "give at least one setting to change"})
 		return
 	}
 	if !writable(w, p) {
@@ -134,11 +155,15 @@ func (s *Server) updateMonitor(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, ok := fields["schedule"]; ok {
-		m.Schedule = client.Schedule{}
-	}
-	if err := json.Unmarshal(body, &m); err != nil || !validSchedule(m.Schedule) {
-		writeFieldError(w, http.StatusBadRequest, "invalid schedule", map[string]string{"schedule": "must be a crontab or an interval"})
+	assign(&m.Name, change.Name)
+	assign(&m.Schedule, change.Schedule)
+	assign(&m.Timezone, change.Timezone)
+	assign(&m.CheckinMarginMinutes, change.CheckinMarginMinutes)
+	assign(&m.MaxRuntimeMinutes, change.MaxRuntimeMinutes)
+	assign(&m.FailureThreshold, change.FailureThreshold)
+	assign(&m.RecoveryThreshold, change.RecoveryThreshold)
+	assign(&m.Muted, change.Muted)
+	if writeScheduleProblem(w, m.Schedule) {
 		return
 	}
 	p.Monitors[m.Slug] = m

@@ -3,12 +3,12 @@
 page_title: "kiroku_project_key Resource - kiroku"
 subcategory: ""
 description: |-
-  A DSN key of a kiroku project. Destroying it deletes the key, and its DSN stops working.
+  A DSN key of a kiroku project. Destroying it deletes the key, and its DSN stops working. If the project was archived outside tofu, destroying the key cannot delete it: the key stays on the server, no longer tracked.
 ---
 
 # kiroku_project_key (Resource)
 
-A DSN key of a kiroku project. Destroying it deletes the key, and its DSN stops working.
+A DSN key of a kiroku project. Destroying it deletes the key, and its DSN stops working. If the project was archived outside tofu, destroying the key cannot delete it: the key stays on the server, no longer tracked.
 
 ## Example Usage
 
@@ -32,9 +32,9 @@ output "tempura_dsn" {
 
 ### Optional
 
-- `active` (Boolean) Whether the key accepts events.
-- `label` (String) Label of the key, up to 64 characters, with no leading or trailing whitespace.
-- `quota_overrides` (String) Per-key quota overrides as a JSON object, such as {"event":{"hour":100}}.
+- `active` (Boolean) Whether the key accepts events. Default true.
+- `label` (String) Label of the key, up to 64 characters, with no leading or trailing whitespace. Default `"default"`.
+- `quota_overrides` (String) Per-key quota overrides as a JSON object, such as {"event":{"hour":100}}. Default `{}`.
 
 ### Read-Only
 

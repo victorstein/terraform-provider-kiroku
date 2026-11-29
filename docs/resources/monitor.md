@@ -39,16 +39,16 @@ resource "kiroku_monitor" "publish_update" {
 - `failure_threshold` (Number) Consecutive failures that open an incident, 1 to 720, default 1.
 - `max_runtime_minutes` (Number) Minutes a run may stay in progress, 1 to 10080, default 30.
 - `muted` (Boolean) Whether the monitor's alerts are muted. Default false.
-- `name` (String) Display name. The server defaults it to the slug.
-- `recovery_threshold` (Number) Consecutive successes that resolve it, 1 to 720, default 1.
-- `timezone` (String) IANA timezone the schedule runs in. Default UTC.
+- `name` (String) Display name, 1 to 128 characters with no leading or trailing whitespace. The server defaults it to the slug.
+- `recovery_threshold` (Number) Consecutive successes that resolve the incident, 1 to 720, default 1.
+- `timezone` (String) IANA timezone the schedule runs in, such as America/Managua. Default UTC.
 
 <a id="nestedatt--schedule"></a>
 ### Nested Schema for `schedule`
 
 Optional:
 
-- `crontab` (String) A crontab expression, stored verbatim.
+- `crontab` (String) A five-field crontab expression, up to 100 characters, stored verbatim.
 - `interval` (Attributes) A fixed interval. (see [below for nested schema](#nestedatt--schedule--interval))
 
 <a id="nestedatt--schedule--interval"></a>
