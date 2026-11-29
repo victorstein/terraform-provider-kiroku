@@ -14,8 +14,15 @@ var testFactories = map[string]func() (tfprotov6.ProviderServer, error){
 	"kiroku": providerserver.NewProtocol6WithError(New("test")()),
 }
 
+// terraform-plugin-testing adds required_providers to every step except an import, which then resolves hashicorp/kiroku.
 func providerConfig(srv *fake.Server) string {
 	return fmt.Sprintf(`
+terraform {
+  required_providers {
+    kiroku = { source = "victorstein/kiroku" }
+  }
+}
+
 provider "kiroku" {
   url   = %q
   token = "test"
