@@ -213,3 +213,25 @@ func TestKeyUnknownQuotaCategoryRefused(t *testing.T) {
 		}},
 	})
 }
+
+func TestKeyImportedQuotaOverridesNoDiff(t *testing.T) {
+	srv := fake.New(t)
+	project := srv.SeedProject("app")
+	config := keyConfig(srv, project, `quota_overrides = jsonencode({ event = { fiveMinutes = 1, hour = 2 } })`)
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testFactories,
+		Steps: []resource.TestStep{
+			{Config: config},
+			{
+				Config:       config,
+				ResourceName: "kiroku_project_key.k",
+				ImportState:  true,
+				ImportStateIdFunc: func(s *terraform.State) (string, error) {
+					return fmt.Sprintf("%d/%s", project, s.RootModule().Resources["kiroku_project_key.k"].Primary.Attributes["public_key"]), nil
+				},
+				ImportStateVerify:                    true,
+				ImportStateVerifyIdentifierAttribute: "public_key",
+			},
+		},
+	})
+}

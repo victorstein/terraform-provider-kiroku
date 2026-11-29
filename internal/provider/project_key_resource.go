@@ -103,8 +103,13 @@ func projectKeyState(projectID int64, k *client.ProjectKey) projectKeyModel {
 	}
 }
 
+// The server returns jsonb key order; canonical text keeps an import from diffing against jsonencode.
 func quotaOverridesState(raw json.RawMessage) jsontypes.Normalized {
-	return jsontypes.NewNormalizedValue(string(raw))
+	canonical, err := canonicalJSON(raw)
+	if err != nil {
+		return jsontypes.NewNormalizedValue(string(raw))
+	}
+	return jsontypes.NewNormalizedValue(canonical)
 }
 
 func (r *projectKeyResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
