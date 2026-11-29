@@ -1,0 +1,35 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f # v1.0.8
+        with:
+          tofu_version: 1.12.1
+          # The wrapper prints extra output around tofu, which breaks terraform-plugin-testing.
+          tofu_wrapper: false
+      - run: go vet ./...
+      - run: TF_ACC_TERRAFORM_PATH=$(which tofu) TF_ACC_PROVIDER_NAMESPACE=victorstein TF_ACC_PROVIDER_HOST=registry.opentofu.org go test -count=1 ./...
+      - name: Docs are up to date
+        run: |
+          go generate ./...
+          stale="$(git status --porcelain docs/)"
+          if [ -n "$stale" ]; then
+            echo "docs/ is out of date; run go generate ./... and commit:"
+            echo "$stale"
+            exit 1
+          fi
