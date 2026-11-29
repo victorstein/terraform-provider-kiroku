@@ -88,6 +88,23 @@ func (c *Client) DeleteMonitor(ctx context.Context, projectID int64, slug string
 	return c.Do(ctx, "DELETE", childPath(projectID, "monitors", slug), nil, nil)
 }
 
+func (c *Client) GetUptimeCheck(ctx context.Context, projectID int64, slug string) (*UptimeCheck, error) {
+	return call[UptimeCheck](ctx, c, "GET", childPath(projectID, "uptime-checks", slug), nil)
+}
+
+func (c *Client) CreateUptimeCheck(ctx context.Context, projectID int64, check UptimeCheck) (*UptimeCheck, error) {
+	return call[UptimeCheck](ctx, c, "POST", projectPath(projectID)+"/uptime-checks", check)
+}
+
+func (c *Client) UpdateUptimeCheck(ctx context.Context, projectID int64, slug string, check UptimeCheck) (*UptimeCheck, error) {
+	check.Slug, check.Environment = "", ""
+	return call[UptimeCheck](ctx, c, "PATCH", childPath(projectID, "uptime-checks", slug), check)
+}
+
+func (c *Client) DeleteUptimeCheck(ctx context.Context, projectID int64, slug string) error {
+	return c.Do(ctx, "DELETE", childPath(projectID, "uptime-checks", slug), nil, nil)
+}
+
 func (c *Client) GetAlertRule(ctx context.Context, projectID int64, key string) (*AlertRule, error) {
 	return call[AlertRule](ctx, c, "GET", childPath(projectID, "alert-rules", key), nil)
 }

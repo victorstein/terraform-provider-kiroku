@@ -266,3 +266,66 @@ resource "kiroku_alert_rule" "fatal_event" {
 		},
 	})
 }
+
+func uptimeCheckAccConfig(slug, settings string) string {
+	return accProviderConfig + fmt.Sprintf(`
+resource "kiroku_project" "p" {
+  slug = %q
+}
+
+resource "kiroku_uptime_check" "u" {
+  project_id = kiroku_project.p.id
+  slug       = "example"
+  url        = "https://example.com/"
+%s
+}
+`, slug, settings)
+}
+
+// Probes run against the real example.com, so the checks look only at configuration, never at probe results.
+func TestAccUptimeCheck(t *testing.T) {
+	c := accClient(t)
+	slug := accSlug()
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testFactories,
+		CheckDestroy:             projectArchived(c, slug),
+		Steps: []resource.TestStep{
+			{
+				Config: uptimeCheckAccConfig(slug, ""),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("kiroku_uptime_check.u", "name", "example"),
+					resource.TestCheckResourceAttr("kiroku_uptime_check.u", "url", "https://example.com/"),
+					resource.TestCheckResourceAttr("kiroku_uptime_check.u", "method", "GET"),
+					resource.TestCheckResourceAttr("kiroku_uptime_check.u", "expected_status", "200"),
+					resource.TestCheckResourceAttr("kiroku_uptime_check.u", "timeout_ms", "10000"),
+					resource.TestCheckResourceAttr("kiroku_uptime_check.u", "interval_seconds", "300"),
+					resource.TestCheckResourceAttr("kiroku_uptime_check.u", "failure_threshold", "3"),
+					resource.TestCheckResourceAttr("kiroku_uptime_check.u", "recovery_threshold", "1"),
+					resource.TestCheckResourceAttr("kiroku_uptime_check.u", "environment", "production"),
+					resource.TestCheckNoResourceAttr("kiroku_uptime_check.u", "json_field"),
+				),
+			},
+			{Config: uptimeCheckAccConfig(slug, ""), PlanOnly: true},
+			{
+				Config: uptimeCheckAccConfig(slug, "  interval_seconds = 61\n  json_field = \"data.ok\""),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("kiroku_uptime_check.u", "interval_seconds", "61"),
+					resource.TestCheckResourceAttr("kiroku_uptime_check.u", "json_field", "data.ok"),
+				),
+			},
+			importStep("kiroku_uptime_check.u", "slug"),
+			{
+				Config: uptimeCheckAccConfig(slug, "  interval_seconds = 61\n  method = \"HEAD\""),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("kiroku_uptime_check.u", "method", "HEAD"),
+					resource.TestCheckNoResourceAttr("kiroku_uptime_check.u", "json_field"),
+				),
+			},
+			{Config: uptimeCheckAccConfig(slug, "  interval_seconds = 61\n  method = \"HEAD\""), PlanOnly: true},
+			{
+				Config: uptimeCheckAccConfig(slug, "  interval_seconds = 61\n  environment = \"staging\""),
+				Check:  resource.TestCheckResourceAttr("kiroku_uptime_check.u", "environment", "staging"),
+			},
+		},
+	})
+}

@@ -22,9 +22,10 @@ var registrars []func(*Server)
 
 type Project struct {
 	client.Project
-	Keys     []client.ProjectKey
-	Monitors map[string]client.Monitor
-	Rules    map[string]client.AlertRule
+	Keys         []client.ProjectKey
+	Monitors     map[string]client.Monitor
+	UptimeChecks map[string]client.UptimeCheck
+	Rules        map[string]client.AlertRule
 }
 
 type Server struct {

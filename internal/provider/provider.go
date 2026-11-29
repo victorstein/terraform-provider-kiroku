@@ -34,7 +34,7 @@ func (p *kirokuProvider) Metadata(_ context.Context, _ provider.MetadataRequest,
 
 func (p *kirokuProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *provider.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Manages kiroku projects, DSN keys, cron monitors and alert rules.",
+		Description: "Manages kiroku projects, DSN keys, cron monitors, uptime checks and alert rules.",
 		Attributes: map[string]schema.Attribute{
 			"url": schema.StringAttribute{
 				Optional:    true,
@@ -84,6 +84,7 @@ func (p *kirokuProvider) Resources(context.Context) []func() resource.Resource {
 		newProjectResource,
 		newProjectKeyResource,
 		newMonitorResource,
+		newUptimeCheckResource,
 		newAlertRuleResource,
 	}
 }
