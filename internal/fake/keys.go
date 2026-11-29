@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/victorstein/terraform-provider-kiroku/internal/client"
@@ -127,15 +128,36 @@ func (s *Server) updateKey(w http.ResponseWriter, r *http.Request) {
 		key.Active = *body.Active
 	}
 	if body.QuotaOverrides != nil {
-		overrides, ok := normalized(body.QuotaOverrides)
+		overrides, ok := validQuotaOverrides(body.QuotaOverrides)
 		if !ok {
-			writeFieldError(w, http.StatusBadRequest, "the request is not valid", map[string]string{"quotaOverrides": "must be an object"})
+			writeFieldError(w, http.StatusBadRequest, "the request is not valid", map[string]string{"quotaOverrides": "must map event, attachment, log_item, monitor or feedback to {fiveMinutes?, hour?}"})
 			return
 		}
 		key.QuotaOverrides = overrides
 	}
 	p.Keys[i] = key
 	writeJSON(w, http.StatusOK, key)
+}
+
+var quotaCategories = []string{"event", "attachment", "log_item", "monitor", "feedback"}
+
+// validQuotaOverrides refuses what the real schema refuses: it is strict about categories and windows.
+func validQuotaOverrides(raw json.RawMessage) (json.RawMessage, bool) {
+	var overrides map[string]map[string]int64
+	if err := json.Unmarshal(raw, &overrides); err != nil || overrides == nil {
+		return nil, false
+	}
+	for category, windows := range overrides {
+		if !slices.Contains(quotaCategories, category) {
+			return nil, false
+		}
+		for window, limit := range windows {
+			if (window != "fiveMinutes" && window != "hour") || limit < 1 {
+				return nil, false
+			}
+		}
+	}
+	return normalized(raw)
 }
 
 func (s *Server) deleteKey(w http.ResponseWriter, r *http.Request) {

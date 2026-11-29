@@ -97,10 +97,14 @@ func projectKeyState(projectID int64, k *client.ProjectKey) projectKeyModel {
 		ProjectID:      types.Int64Value(projectID),
 		Label:          types.StringValue(k.Label),
 		Active:         types.BoolValue(k.Active),
-		QuotaOverrides: jsontypes.NewNormalizedValue(string(k.QuotaOverrides)),
+		QuotaOverrides: quotaOverridesState(k.QuotaOverrides),
 		PublicKey:      types.StringValue(k.PublicKey),
 		DSN:            types.StringValue(k.DSN),
 	}
+}
+
+func quotaOverridesState(raw json.RawMessage) jsontypes.Normalized {
+	return jsontypes.NewNormalizedValue(string(raw))
 }
 
 func (r *projectKeyResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {

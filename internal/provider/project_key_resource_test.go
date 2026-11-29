@@ -183,7 +183,7 @@ func TestKeyDeleteOnArchivedProject(t *testing.T) {
 func TestKeyQuotaOverridesNoDiff(t *testing.T) {
 	srv := fake.New(t)
 	project := srv.SeedProject("app")
-	config := keyConfig(srv, project, `quota_overrides = "{ \"log\": {\"hour\": 1},  \"event\": {\"hour\": 2} }"`)
+	config := keyConfig(srv, project, `quota_overrides = "{ \"log_item\": {\"hour\": 1},  \"event\": {\"hour\": 2} }"`)
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testFactories,
 		Steps: []resource.TestStep{
@@ -191,7 +191,7 @@ func TestKeyQuotaOverridesNoDiff(t *testing.T) {
 				Config: config,
 				Check: func(*terraform.State) error {
 					keys, err := client.New(srv.URL, "t", "ua", nil).ListKeys(context.Background(), project)
-					if err != nil || len(keys) != 1 || string(keys[0].QuotaOverrides) != `{"event":{"hour":2},"log":{"hour":1}}` {
+					if err != nil || len(keys) != 1 || string(keys[0].QuotaOverrides) != `{"event":{"hour":2},"log_item":{"hour":1}}` {
 						return fmt.Errorf("server keys %+v, %v", keys, err)
 					}
 					return nil
@@ -199,5 +199,17 @@ func TestKeyQuotaOverridesNoDiff(t *testing.T) {
 			},
 			{Config: config, PlanOnly: true},
 		},
+	})
+}
+
+func TestKeyUnknownQuotaCategoryRefused(t *testing.T) {
+	srv := fake.New(t)
+	project := srv.SeedProject("app")
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testFactories,
+		Steps: []resource.TestStep{{
+			Config:      keyConfig(srv, project, `quota_overrides = jsonencode({ log = { hour = 1 } })`),
+			ExpectError: regexp.MustCompile(`quotaOverrides:\s+must\s+map`),
+		}},
 	})
 }
