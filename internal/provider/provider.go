@@ -79,6 +79,7 @@ func (p *kirokuProvider) Resources(context.Context) []func() resource.Resource {
 	return []func() resource.Resource{
 		newProjectResource,
 		newProjectKeyResource,
+		newMonitorResource,
 	}
 }
 
