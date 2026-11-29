@@ -1,0 +1,6 @@
+dist/
+*.test
+.terraform/
+*.tfstate
+*.tfstate.*
+.DS_Store
