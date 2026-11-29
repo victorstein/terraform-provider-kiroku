@@ -1,0 +1,18 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "include-component-in-tag": false,
+  "include-v-in-tag": true,
+  "separate-pull-requests": true,
+  "packages": {".":{"changelog-path":"CHANGELOG.md","package-name":"terraform-provider-kiroku","release-type":"simple"}},
+  "changelog-sections": [
+    { "type": "feat",     "section": "Features" },
+    { "type": "fix",      "section": "Bug Fixes" },
+    { "type": "perf",     "section": "Performance" },
+    { "type": "refactor", "section": "Refactor" },
+    { "type": "docs",     "section": "Documentation" },
+    { "type": "chore",    "section": "Chores",  "hidden": true },
+    { "type": "test",     "section": "Tests",   "hidden": true },
+    { "type": "ci",       "section": "CI/CD",   "hidden": true },
+    { "type": "build",    "section": "Build",   "hidden": true }
+  ]
+}
