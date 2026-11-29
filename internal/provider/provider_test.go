@@ -2,6 +2,7 @@ package provider
 
 import (
 	"fmt"
+	"regexp"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
@@ -43,4 +44,31 @@ func TestConfigureMakesNoRequest(t *testing.T) {
 	if got := srv.Requests(); len(got) != 0 {
 		t.Fatalf("Configure made requests: %v", got)
 	}
+}
+
+func TestUnknownURLIsNotConfigured(t *testing.T) {
+	srv := fake.New(t)
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testFactories,
+		Steps: []resource.TestStep{{
+			Config: `
+terraform {
+  required_providers {
+    kiroku = { source = "victorstein/kiroku" }
+  }
+}
+
+resource "terraform_data" "url" { input = "` + srv.URL + `" }
+
+provider "kiroku" {
+  url   = terraform_data.url.output
+  token = "test"
+}
+
+data "kiroku_project" "p" { slug = "app" }
+`,
+			PlanOnly:    true,
+			ExpectError: regexp.MustCompile(`kiroku\s+provider\s+is\s+not\s+configured`),
+		}},
+	})
 }

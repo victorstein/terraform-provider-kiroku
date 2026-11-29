@@ -56,6 +56,10 @@ func (p *kirokuProvider) Configure(ctx context.Context, req provider.ConfigureRe
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	// Falling back to KIROKU_URL or the default would aim at a kiroku the config never named; a nil client fails any request instead.
+	if config.URL.IsUnknown() || config.Token.IsUnknown() {
+		return
+	}
 	c := client.New(
 		firstSet(config.URL.ValueString(), os.Getenv("KIROKU_URL"), defaultURL),
 		firstSet(config.Token.ValueString(), os.Getenv("KIROKU_TOKEN")),

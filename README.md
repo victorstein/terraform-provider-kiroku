@@ -34,6 +34,9 @@ bun run admin token:create --service apply
 The provider makes no request while it is configured, and it checks the token only when a request
 is made. So a plan with `-refresh=false` needs no token.
 
+A plan with `-refresh=false` still reads every object named in an `import` block, and every data
+source. So for a plan with either, the plan token must be valid.
+
 ## What destroy does
 
 - `kiroku_project`: the project is **archived**, not purged. Its data stays and ingest stops.

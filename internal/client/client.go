@@ -21,6 +21,8 @@ const maxRetryAfter = 60 * time.Second
 
 var errNoToken = errors.New("kiroku: no API token; set the provider's token or KIROKU_TOKEN")
 
+var errNotConfigured = errors.New("the kiroku provider is not configured: its url or token is unknown until apply")
+
 type Client struct {
 	baseURL   string
 	token     string
@@ -56,7 +58,11 @@ func (e *APIError) Error() string {
 	return b.String()
 }
 
-func IsNotFound(err error) bool { return hasStatus(err, http.StatusNotFound) }
+// IsNotFound trusts only kiroku's own 404: a proxy's 404 for a wrong url must not drop state.
+func IsNotFound(err error) bool {
+	var apiErr *APIError
+	return errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound && apiErr.Code == "not_found"
+}
 
 func IsConflict(err error) bool { return hasStatus(err, http.StatusConflict) }
 
@@ -70,8 +76,12 @@ func hasStatus(err error, status int) bool {
 	return errors.As(err, &apiErr) && apiErr.Status == status
 }
 
-// Do retries 429 and 503 for every method: kiroku refuses those before doing any work.
+// Do retries kiroku's own 429 and 503 for every method: kiroku refuses those before doing any work.
+// A proxy's 429 or 503 promises nothing about a POST, so it is not retried.
 func (c *Client) Do(ctx context.Context, method, path string, in, out any) error {
+	if c == nil {
+		return errNotConfigured
+	}
 	if c.token == "" {
 		return errNoToken
 	}
@@ -95,7 +105,7 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any) error
 			}
 			return json.Unmarshal(reply, out)
 		}
-		if apiErr.Status != http.StatusTooManyRequests && apiErr.Status != http.StatusServiceUnavailable {
+		if !retryable(apiErr) {
 			return apiErr
 		}
 		wait := retryWait(apiErr.Status, retryAfter, backoff)
@@ -111,6 +121,16 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any) error
 		case <-time.After(wait):
 		}
 	}
+}
+
+func retryable(apiErr *APIError) bool {
+	switch apiErr.Status {
+	case http.StatusTooManyRequests:
+		return apiErr.Code == "rate_limited"
+	case http.StatusServiceUnavailable:
+		return apiErr.Code == "starting" || apiErr.Code == "unavailable"
+	}
+	return false
 }
 
 // retryWait honours Retry-After on a 429 and never waits less than it on a 503, which backs off too.
@@ -163,6 +183,8 @@ func (c *Client) send(ctx context.Context, method, path string, body []byte) ([]
 	}
 	if json.Unmarshal(reply, &envelope) == nil && envelope.Error.Message != "" {
 		apiErr.Code, apiErr.Message, apiErr.Fields = envelope.Error.Code, envelope.Error.Message, envelope.Error.Fields
+	} else if resp.StatusCode == http.StatusNotFound {
+		apiErr.Message = "kiroku did not answer this 404 (no kiroku error body); check the provider url"
 	}
 	seconds, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
 	return nil, apiErr, time.Duration(seconds) * time.Second, nil

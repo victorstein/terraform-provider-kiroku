@@ -258,3 +258,21 @@ func TestProjectShortPrefixHeldAfterReplace(t *testing.T) {
 		},
 	})
 }
+
+func TestProjectKeptWhenTheURLAnswersAPlain404(t *testing.T) {
+	srv := fake.New(t)
+	config := projectConfig(srv, `slug = "app"`)
+	wrongURL := strings.Replace(config, srv.URL, srv.URL+"/not-kiroku", 1)
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testFactories,
+		Steps: []resource.TestStep{
+			{Config: config},
+			{
+				Config:      wrongURL,
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`no\s+kiroku\s+error\s+body\);\s+check\s+the\s+provider\s+url`),
+			},
+			{Config: config, PlanOnly: true},
+		},
+	})
+}

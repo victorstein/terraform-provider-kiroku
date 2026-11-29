@@ -18,12 +18,17 @@ func serve(t *testing.T, handler http.HandlerFunc) *httptest.Server {
 	return srv
 }
 
+func writeEnvelope(w http.ResponseWriter, status int, code string) {
+	w.WriteHeader(status)
+	w.Write([]byte(`{"error":{"code":"` + code + `","message":"` + code + `"}}`))
+}
+
 func TestRetriesAfter429(t *testing.T) {
 	var calls atomic.Int32
 	srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		if calls.Add(1) == 1 {
 			w.Header().Set("Retry-After", "1")
-			w.WriteHeader(http.StatusTooManyRequests)
+			writeEnvelope(w, http.StatusTooManyRequests, "rate_limited")
 			return
 		}
 		w.Write([]byte(`{"ok":true}`))
@@ -44,7 +49,9 @@ func TestRetriesAfter429(t *testing.T) {
 func TestRetries503ThenGivesUp(t *testing.T) {
 	defer func(previous time.Duration) { retryBudget = previous }(retryBudget)
 	retryBudget = 3 * time.Second
-	srv := serve(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) })
+	srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		writeEnvelope(w, http.StatusServiceUnavailable, "unavailable")
+	})
 	err := New(srv.URL, "t", "ua", nil).Do(context.Background(), "GET", "/x", nil, nil)
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.Status != 503 {
@@ -57,7 +64,7 @@ func TestRetriesResendTheBody(t *testing.T) {
 	srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		if calls.Add(1) == 1 {
 			w.Header().Set("Retry-After", "1")
-			w.WriteHeader(http.StatusTooManyRequests)
+			writeEnvelope(w, http.StatusTooManyRequests, "rate_limited")
 			return
 		}
 		body := make([]byte, 64)
@@ -196,7 +203,7 @@ func TestRetries503AfterRetryAfter(t *testing.T) {
 	srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
 		if calls.Add(1) == 1 {
 			w.Header().Set("Retry-After", "2")
-			w.WriteHeader(http.StatusServiceUnavailable)
+			writeEnvelope(w, http.StatusServiceUnavailable, "starting")
 		}
 	})
 	start := time.Now()
@@ -236,5 +243,41 @@ func TestListStopsOnRepeatedCursor(t *testing.T) {
 	_, err := List[int](context.Background(), New(srv.URL, "t", "ua", nil), "/x")
 	if err == nil || !strings.Contains(err.Error(), `cursor "a" repeated`) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestOnlyKirokusOwn429And503AreRetried(t *testing.T) {
+	for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable} {
+		var calls atomic.Int32
+		srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			w.Header().Set("Retry-After", "1")
+			http.Error(w, http.StatusText(status), status)
+		})
+		err := New(srv.URL, "t", "ua", nil).Do(context.Background(), "POST", "/v1/projects", map[string]string{}, nil)
+		var apiErr *APIError
+		if !errors.As(err, &apiErr) || apiErr.Status != status || calls.Load() != 1 {
+			t.Fatalf("%d: got %v after %d calls", status, err, calls.Load())
+		}
+	}
+}
+
+func TestOnlyKirokusOwn404IsNotFound(t *testing.T) {
+	envelope := false
+	srv := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if envelope {
+			writeEnvelope(w, http.StatusNotFound, "not_found")
+			return
+		}
+		http.NotFound(w, r)
+	})
+	c := New(srv.URL, "t", "ua", nil)
+	err := c.Do(context.Background(), "GET", "/v1/projects/1", nil, nil)
+	if IsNotFound(err) || !strings.Contains(err.Error(), "kiroku did not answer this 404 (no kiroku error body); check the provider url") {
+		t.Fatalf("plain 404: got %v", err)
+	}
+	envelope = true
+	if err := c.Do(context.Background(), "GET", "/v1/projects/1", nil, nil); !IsNotFound(err) {
+		t.Fatalf("kiroku 404: got %v", err)
 	}
 }
